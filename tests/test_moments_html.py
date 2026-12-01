@@ -352,3 +352,20 @@ def test_script_safe_json_never_contains_a_closing_script_tag():
     assert "</script" not in out
     import json
     assert json.loads(out.replace("<\\/", "</")) == {"quote": "</script><b>hi</b>"}
+
+
+def test_a_page_can_carry_its_own_title_so_a_later_batch_is_not_mistaken_for_the_first():
+    default = h.build_html([], [])
+    assert "<h1>Where to look</h1>" in default and "<title>Where to look: moments and topics</title>" in default
+    page = h.build_html([], [], title="Batch 2: Oct 6 - Nov 25 <new>")
+    assert "<h1>Batch 2: Oct 6 - Nov 25 &lt;new&gt;</h1>" in page
+    assert "<title>Batch 2: Oct 6 - Nov 25 &lt;new&gt; - where to look</title>" in page
+
+
+def test_rebuild_leaves_out_a_frustration_tag_that_found_nothing(tmp_path):
+    import json
+    (tmp_path / "moments.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "topics.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "fr.json").write_text(json.dumps({"Frustration with Liz": []}), encoding="utf-8")
+    page = open(h.rebuild(str(tmp_path), frustrations_path=str(tmp_path / "fr.json")), encoding="utf-8").read()
+    assert "Frustration with Liz" not in page

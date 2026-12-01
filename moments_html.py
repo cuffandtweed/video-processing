@@ -1,5 +1,6 @@
 """Builds one self-contained web page (moments.html) from the moments and topics, for someone skimming to decide
 where to look. No internet is needed to open it and nothing in it is sent anywhere."""
+import html
 import json
 import os
 import re
@@ -69,9 +70,10 @@ def normalize_people(people):
 _PEOPLE_TAB = '<button class="tab" data-tab="people">People</button>'
 
 
-def build_html(moments, topics, links=None, link_label="Open recording", people=None, terms=None, presence=None):
+def build_html(moments, topics, links=None, link_label="Open recording", people=None, terms=None, presence=None, title=None):
     """people: {name: rows} (the People tab). terms: {topic: rows}, tagged topics shown at the top of Topics.
-    presence: {call stem: status} from presence.py; adds the "meetings Liz isn't in" filter and tag."""
+    presence: {call stem: status} from presence.py; adds the "meetings Liz isn't in" filter and tag.
+    title: heading of the page (default "Where to look"), e.g. to tell a later batch of calls from the first."""
     calls = {}
     for item in list(moments) + list(topics):
         calls.setdefault(item["call"], call_label(item["call"]))
@@ -86,18 +88,21 @@ def build_html(moments, topics, links=None, link_label="Open recording", people=
     data = {"moments": clean_moments, "topics": clean_topics, "calls": calls,
             "links": links or {}, "linkLabel": link_label, "people": people, "terms": terms,
             "presence": presence or {}}
-    return (_TEMPLATE.replace("__PEOPLE_TAB__", _PEOPLE_TAB if people else "")
+    shown = html.escape(title) if title else "Where to look"
+    tag = f"{shown} - where to look" if title else "Where to look: moments and topics"
+    return (_TEMPLATE.replace("__TITLE_TAG__", tag).replace("__TITLE__", shown)
+            .replace("__PEOPLE_TAB__", _PEOPLE_TAB if people else "")
             .replace("__DATA__", script_safe_json(data)))
 
 
 def write_html(out_dir, moments, topics, links=None, link_label="Open recording", filename="moments.html", people=None,
-               terms=None, presence=None):
+               terms=None, presence=None, title=None):
     """Write the page, and the data it was built from (moments.json, topics.json) so the page can be
     rebuilt later, for example for a different place the videos live, without asking the model again."""
     for name, obj in (("moments.json", moments), ("topics.json", topics)):
         with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False)
-    page = build_html(moments, topics, links, link_label, people, terms, presence)   # build first: a failure must not truncate an existing page
+    page = build_html(moments, topics, links, link_label, people, terms, presence, title)   # build first: a failure must not truncate an existing page
     path = os.path.join(out_dir, filename)
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
@@ -115,7 +120,7 @@ def _load_optional(path):
 
 
 def rebuild(out_dir, mode="none", base="", filename="moments.html", people_path=None, terms_path=None,
-            presence_path=None, frustrations_path=None):
+            presence_path=None, frustrations_path=None, title=None):
     """Rebuild a page from the saved moments.json and topics.json in out_dir, with links of the given kind.
     people_path: the people.json written by tag_mentions.py (adds a People tab and tags).
     terms_path:  the topic_tags.json written by `tag_mentions.py --kind topic` (adds tagged topics to the Topics tab).
@@ -126,7 +131,7 @@ def rebuild(out_dir, mode="none", base="", filename="moments.html", people_path=
     with open(os.path.join(out_dir, "topics.json"), encoding="utf-8") as f:
         topics = json.load(f)
     people, terms = _load_optional(people_path), _load_optional(terms_path)
-    frustrations = _load_optional(frustrations_path)
+    frustrations = {k: v for k, v in (_load_optional(frustrations_path) or {}).items() if v}   # no empty tag
     if frustrations:
         terms = {**(terms or {}), **frustrations}
     presence = _load_optional(presence_path)
@@ -134,7 +139,7 @@ def rebuild(out_dir, mode="none", base="", filename="moments.html", people_path=
     for rows in list((people or {}).values()) + list((terms or {}).values()):
         stems |= {r["file"][:-4] for r in rows}
     return write_html(out_dir, moments, topics, build_links(sorted(stems), mode, base),
-                      _LABELS.get(mode, "Open recording"), filename, people, terms, presence)
+                      _LABELS.get(mode, "Open recording"), filename, people, terms, presence, title)
 
 
 _TEMPLATE = r"""<!doctype html>
@@ -142,7 +147,7 @@ _TEMPLATE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Where to look: moments and topics</title>
+<title>__TITLE_TAG__</title>
 <style>
   :root { --bg:#fafaf9; --card:#ffffff; --ink:#1c1917; --muted:#6b645c; --line:#e7e5e4; --accent:#1d4ed8; --chip:#f0eeec; }
   @media (prefers-color-scheme: dark) {
@@ -200,7 +205,7 @@ _TEMPLATE = r"""<!doctype html>
 </head>
 <body>
 <header><div class="wrap">
-  <h1>Where to look</h1>
+  <h1>__TITLE__</h1>
   <p class="sub" id="sub"></p>
   <nav><button class="tab on" data-tab="moments">Moments</button><button class="tab" data-tab="topics">Topics</button>__PEOPLE_TAB__</nav>
   <div class="bar" id="bar"></div>
@@ -416,5 +421,6 @@ if __name__ == "__main__":
                     help="liz_presence.json from tag_presence.py; if it exists the page gets a \"Meetings Liz isn't in\" filter")
     ap.add_argument("--frustrations", default=os.path.join("mentions", "liz_frustrations.json"),
                     help="liz_frustrations.json from frustrations.py; if it exists, \"Frustration with Liz\" is added to Topics")
+    ap.add_argument("--title", default=None, help="page heading, e.g. \"Batch 2: Oct 6 - Nov 25\" (default: Where to look)")
     a = ap.parse_args()
-    print(rebuild(a.out_dir, a.links, a.base, a.name, a.people, a.terms, a.presence, a.frustrations))
+    print(rebuild(a.out_dir, a.links, a.base, a.name, a.people, a.terms, a.presence, a.frustrations, a.title))

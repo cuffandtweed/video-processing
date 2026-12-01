@@ -22,13 +22,14 @@ import sys
 import time
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date
 
 import boto3
 from botocore.config import Config
 
 import moments as mo
 from moments_html import write_html
-from transcript_checks import cached_call, collect_stream, is_daily_cap_error, quote_in_transcript
+from transcript_checks import cached_call, collect_stream, in_date_range, is_daily_cap_error, quote_in_transcript
 
 REGION = "us-east-2"
 BUCKET = "sandgarden-zoom-uploads"
@@ -318,9 +319,13 @@ def write_outputs(results, topic_map):
 def main(stems):
     s3 = boto3.client("s3", region_name=REGION)
     llm = boto3.client("bedrock-runtime", region_name=REGION, config=Config(read_timeout=600, retries={"max_attempts": 2}))
-    if stems == ["--all"]:
-        stems = list_all_stems(s3)
-        log(f"{len(stems)} calls have saved BDA data")
+    if stems[:1] == ["--all"]:
+        # optional: --all --from 2026-10-06 --to 2026-11-25 (only calls on those dates, so a later batch stays separate)
+        opts = dict(zip(stems[1::2], stems[2::2]))
+        start = date.fromisoformat(opts["--from"]) if "--from" in opts else None
+        end = date.fromisoformat(opts["--to"]) if "--to" in opts else None
+        stems = [s for s in list_all_stems(s3) if in_date_range(s, start, end)]
+        log(f"{len(stems)} calls have saved BDA data" + (f" between {start or 'the start'} and {end or 'now'}" if start or end else ""))
     results, failed = {}, []
     done = 0
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:   # a few calls at a time; each saves its own result

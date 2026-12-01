@@ -24,3 +24,4 @@ moments_proto/
 
 # Per-person mention tagging output (quotes from the calls)
 mentions/
+batch2/

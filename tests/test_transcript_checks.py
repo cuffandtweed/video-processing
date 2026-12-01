@@ -281,3 +281,16 @@ def test_no_speech_report_says_so_and_does_not_invent_content():
     r = tc.no_speech_report("call_1")
     assert r.startswith("# call_1")
     assert "no spoken content" in r.lower()
+
+
+def test_in_date_range_uses_the_date_at_the_start_of_the_file_name_and_includes_both_ends():
+    from datetime import date
+    f = tc.in_date_range
+    a, b = date(2026, 10, 6), date(2026, 11, 25)
+    assert f("transcripts/2026-10-06_090000_x_123456789.txt", a, b)
+    assert f("2026-11-25_235959_x_123456789", a, b)
+    assert not f("2026-10-05_235959_x_123456789.mp4", a, b)
+    assert not f("transcripts/2026-11-26_000001_x_123456789.txt", a, b)
+    assert f("2026-12-31_000000_x_123456789", a, None) and f("2026-01-01_000000_x_123456789", None, b)
+    assert f("2026-01-01_000000_x_123456789", None, None)
+    assert not f("notes.txt", a, b)          # no date in the name: not in a range

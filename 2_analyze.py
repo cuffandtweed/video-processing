@@ -12,7 +12,7 @@ import os, re, sys, time, zipfile
 import boto3
 from botocore.config import Config
 from transcript_checks import (batch_reports, cached_call, collect_stream, cutoff_note, has_speech,
-                               index_model_note, is_daily_cap_error, model_note, no_speech_report, quote_note,
+                               in_date_range, index_model_note, is_daily_cap_error, model_note, no_speech_report, quote_note,
                                tag_model, tagged_models)
 
 REGION = "us-east-2"
@@ -142,7 +142,7 @@ def ask(prompt, text, max_tokens=16000, model_id=None):
                 print(f"  {model} has reached its daily token cap; using {FALLBACK_MODEL_ID} for the rest of this run.")
                 capped_models.add(wanted)
                 continue
-            if "Throttl" in str(e) or "TooMany" in str(e):
+            if "Throttl" in str(e) or "TooMany" in str(e) or "internalServer" in str(e) or "ServiceUnavailable" in str(e):
                 time.sleep(15 * (attempt + 1)); continue
             raise
     raise RuntimeError("Gave up after repeated throttling")
@@ -171,6 +171,12 @@ os.makedirs("reports", exist_ok=True)
 transcripts = list_keys("transcripts/", ".txt")
 if FILTER:
     transcripts = [k for k in transcripts if FILTER in k]
+# ANALYZE_FROM / ANALYZE_TO (YYYY-MM-DD, either optional): only calls on those dates, so a later batch stays separate.
+_from, _to = os.environ.get("ANALYZE_FROM"), os.environ.get("ANALYZE_TO")
+if _from or _to:
+    from datetime import date
+    transcripts = [k for k in transcripts if in_date_range(
+        k, date.fromisoformat(_from) if _from else None, date.fromisoformat(_to) if _to else None)]
 print(f"Found {len(transcripts)} transcript(s)")
 
 reports = []   # (stem, report) for calls that have spoken content

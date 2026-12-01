@@ -191,3 +191,17 @@ def batch_reports(reports, max_chars):
     if current:
         batches.append(current)
     return batches
+
+
+def in_date_range(name, start=None, end=None):
+    """True if the call's date (the YYYY-MM-DD at the start of its file name) is within start..end, both included.
+    Either end may be None (open). A name with no date is never in a range."""
+    from datetime import date
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)", name.rsplit("/", 1)[-1])
+    if not m:
+        return False
+    try:
+        d = date(*map(int, m.groups()))
+    except ValueError:
+        return False
+    return (start is None or d >= start) and (end is None or d <= end)
